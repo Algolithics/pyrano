@@ -1,0 +1,11 @@
+[project]
+name = "pyrano"
+version = "0.1.0a0" 
+
+[project.optional-dependencies]
+dev = [  
+    "pip", "packaging",	"rich",
+]
+
+[project.scripts]
+pyrano = "pyrano.__main__:main"  
