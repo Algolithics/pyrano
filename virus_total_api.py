@@ -64,9 +64,7 @@ def get_vt_report(sha256_hash, _cfg ):
             , 'trust %': round(100*( _checked-(stats['suspicious']+stats['malicious'])  )/_checked,4)
             , 'crowdsourced_warnings': crowdsourced_warnings
             , 'size_mb': round(float(data['size']) /1048576,3)
-            , 'times_submitted':data['times_submitted']
-            # , 'first_submission_dt': dt_1st_sub 
-            # , 'last_analysis_dt': dt_last_ana 
+            , 'times_submitted':data['times_submitted'] 
             , 'first_submission_date': dt_1st_sub.strftime("%Y-%m-%dT%H:%M:%Sz")
             , 'last_analysis_date': dt_last_ana.strftime("%Y-%m-%dT%H:%M:%Sz")
             , 'first_submission_days_ago': int( round( (dtnow-dt_1st_sub).total_seconds() / 86400 ,0) ) 
@@ -77,7 +75,7 @@ def get_vt_report(sha256_hash, _cfg ):
             
     if _cfg['VIRUS_TOTAL_CACHE_LIMIT_HOURS']>0:    
         dtn=datetime.now(timezone.utc)
-        dtn+=timedelta(hours=_cfg['VIRUS_TOTAL_CACHE_LIMIT_HOURS']) #if _cfg['VIRUS_TOTAL_CACHE_LIMIT_HOURS']>0 else timedelta(hours=1) 
+        dtn+=timedelta(hours=_cfg['VIRUS_TOTAL_CACHE_LIMIT_HOURS'])  
         summary["valid_till"] =dtn.strftime('%Y-%m-%d %H:%M:%Sz')     
         write_txt_file( vt_cache_file, json.dumps( summary, indent=2 ),  overwrite =True )
             

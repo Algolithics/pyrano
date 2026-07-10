@@ -82,6 +82,10 @@ def try_parse_version(vv):
 
 
 
+
+
+# attempts actually count after age condition satisfied - how many times to check vulnerabilities 
+# 
 def list_ava_versions(target_name, required_versions=None, _config=None,  main_package=False, verbose=False ):
 
     rejected= []
@@ -101,8 +105,7 @@ def list_ava_versions(target_name, required_versions=None, _config=None,  main_p
     
     #
     # BASIC DATA SOURCE PYPI
-    # 
-    # print('required_versions',required_versions)
+    #  
     param_version=str( required_versions["versions"][0]['version'] )  if required_versions and required_versions['exact1'] else 'any'
     
     pypi_data = pypi_api_get_package_data(target_name,param_version) 
@@ -118,12 +121,18 @@ def list_ava_versions(target_name, required_versions=None, _config=None,  main_p
     _clasif=pypi_data.get("info", {}).get("classifiers", []) 
     devstat=get_dev_status(_clasif)
     
-    if verbose:
-        if required_versions: 
-            rprint(f"[green]Listing {target_name} versions for conditions {required_versions['dep_str']} (based on PYPI info)[/]")
+    
+    _conditions=''
+    if required_versions: 
+        if main_package and param_version!='any':
+            _conditions=f"{required_versions['dep_str']} "
         else:
-            rprint( f"[green]Listing versions for {target_name} and age >= {days_old} (based on PYPI info)[/]")
-        print(f"\n{devstat}")
+            _conditions=f"{required_versions['dep_str']} and age >= {days_old}"
+        rprint(f"[green] Listing package '{target_name}' versions for conditions {_conditions} (based on PYPI info)[/]")
+    else:
+        _conditions=f" age >= {days_old}"
+        rprint( f"[green] Listing versions for package '{target_name}' and condition {_conditions} (based on PYPI info)[/]")
+    print(f"\n Development status: {devstat}")
     
     releases = pypi_data.get('releases', {})  
     if not releases:
@@ -135,51 +144,113 @@ def list_ava_versions(target_name, required_versions=None, _config=None,  main_p
     now = datetime.now(timezone.utc)  
         
     selected_versions=[]
-    _xx=[]
-    # _ii=0
-    for version in sorted_versions:  
-        
-        if len(selected_versions)==_config["MAX_ATTEMPTS"]:
-            print(f"\nLIMITING  {target_name} AT {len(selected_versions)} versions / config MAX_ATTEMPTS  {_config['MAX_ATTEMPTS']}")
+    _xx=[] 
+    _ii=0
+    for version in  sorted_versions :  
+    
+        if _ii>= _config["MAX_ATTEMPTS"]:
+            print(f"\n Exiting version listing loop for {target_name} at {_ii} versions / due to config MAX_ATTEMPTS  {_config['MAX_ATTEMPTS']}") 
             break 
             
-        if required_versions and not required_versions["test_fun"](version): 
-                continue  
+        if required_versions and not required_versions["test_fun"](version):   
+            continue  
                 
         if not releases[version ] : 
             rejected.append({version:f"Package {target_name} version {version} got no files ?"}) 
+            if verbose:
+                oprint(rejected[-1],f"Rejected package {target_name} version {version} ") 
             continue   
+            
         
-        version_wheels, upload_time_str, tmp_bdist, yanked=get_version_wheels_and_date(releases[version ]  )    
-        # upload_date = datetime.fromisoformat(upload_time_str.replace('Z', '+00:00'))        
-        # age=int( round( (now - upload_date).total_seconds() / 86400 ,0) )       
+        version_wheels, upload_time_str, tmp_bdist, yanked=get_version_wheels_and_date(releases[version ]  )  
+        
         upload_date, age = isoform_to_dt_age(now,upload_time_str)
  
         if len(version_wheels)==0: 
-            if yanked and not tmp_bdist:
-                # rejected.append({version:f"{target_name} version {version} rejected -  yanked {yanked} "})
-                rejected.append({version:f"{target_name} version {version} rejected -  yanked "})
+            if yanked and not tmp_bdist: 
+                rejected.append({version:f"rejected {target_name} version {version} age {age} days reason -  yanked "})
             else: 
-                rejected.append({version:f"{target_name} version {version} rejected - no bdist_wheel! <{tmp_bdist}> "}) 
-            continue 
-            
-        accept_target_version, version_wheels=check_user_accepted_exceptions(target_name, version, version_wheels, _config) 
+                rejected.append({version:f"rejected {target_name} version {version} age {age} days reason - no bdist_wheel! <{tmp_bdist}> "}) 
+            if verbose:
+                oprint(rejected[-1],f"Rejected package {target_name} version {version} ") 
+            continue  
+             
+             
+        accept_target_version, version_wheels=check_user_accepted_exceptions(target_name, version, version_wheels, _config)  
+ 
         
-        if accept_target_version or  days_old<=age:  
-            selected_versions.append({'version':version
-                                    , 'release':releases[version ]
-                                    , 'version_wheels':version_wheels
-                                    , 'upload_time_str':upload_time_str
-                                    , 'age_days':age 
-                                    , 'accept_target_version':accept_target_version
-                                    , 'upload_date':upload_date})
+        if accept_target_version or  days_old<=age: # or (main_package and param_version!='any') : 
+            _ii+=1   
+            _s=f"======= {_ii}/{_config['MAX_ATTEMPTS']} Checking vulnerabilities for package {target_name} version {version} age {age} =======".upper()
+            rprint(f"\n[cyan] {_s} [/]"  )
+            # 
+            # vulnerabilities DATA GOOGLE OSV DEV
+            #
+            vuln_counter,  bad_list ,  unknown_list  = osv_dev_api_get_vulnerabilities(target_name, version, timeout=10)
             
+            _warning=''
             
-            _xx.append({'version':version, 'age_days':age  })
+            if ( len(bad_list)+len(unknown_list)>0 ) or 'err' in vuln_counter:  # this for main package only 
+                _tmp="SIGNIFICANT Vulnerabilities\n"
+                if verbose:
+                    oprint(bad_list+unknown_list, f"Warning Bad or Unknown vulnerabilities for {target_name} {version}")
+                if bad_list: 
+                    _tmp+=f"/BAD SCORE/: {bad_list}\n" 
+                if unknown_list: 
+                    _tmp+=f"/UNKNOWN SCORE/: {unknown_list}\n" 
+                if 'err' in vuln_counter:
+                    _tmp+=f"/FAILED REQUEST/: {vuln_counter}\n"
+                    oprint(vuln_counter, f"Failed to get vulnerabilities for {target_name} {version}")
+                
+                if not accept_target_version :     
+                    if 'err' in vuln_counter:
+                        rejected.append({version:f"rejected {target_name}, reason - failed to get vulnerabilities: {vuln_counter}, to except them use opt --accept {target_name}=={version} "})  
+                    else:
+                        rejected.append({version:f"rejected {target_name}, reason vulnerabilities - bad ({len(bad_list)}) , unknown ({len(unknown_list)}), to accept them use opt --accept {target_name}=={version} \n bad_list {bad_list}\n unknown_list {unknown_list} "})  
+                    
+                    if verbose:
+                        oprint(rejected[-1],f"Rejected package {target_name} version {version} ") 
+                    
+                    continue 
+                    
+                _warning = f"USER REQUESTED EXCEPTION - ENSURE YOU ACCEPT - {_tmp}"   
+                
+            elif vuln_counter[version]:
+                _warning = f"MODERATE VULNERABILITIES ({len(vuln_counter[version])}) for {target_name} {version} :\n{vuln_counter[version]} "  
+             
+            if not _warning:
+                rprint(f"\t [green]accepted package {target_name} version {version} - no vulnerabilities found[/]")
+            elif _warning.startswith('USER REQUESTED EXCEPTION'):
+                rprint(f"\t [red]USER REQUESTED EXCEPTION for package {target_name} version {version} {_warning}[/]")
+            else:
+                print(f"\t accepted package {target_name} version {version} with {_warning}")
+                
+                
+            tmpd={'version':version
+                , 'release':releases[version ]
+                , 'version_wheels':version_wheels
+                , 'upload_time_str':upload_time_str
+                , 'age_days':age 
+                , 'accept_target_version':accept_target_version 
+                , 'upload_date':upload_date}
+            if _warning:
+                tmpd['warning']=_warning
+            else:
+                tmpd['VULNERABILITIES']=f"[green]Didn't found any vulnerabilities for package {target_name} version {version} on Google osv.dev[/]"
+                
+                
+            selected_versions.append(tmpd)
             
-        elif main_package and not verbose:
-            # only listing main package age rejected / not dependencies / less cognitive overload  if verbose:
-            rejected.append({version:f"rejected {target_name}, reason - age days {age} not matching age >= {days_old} , you may adjust age by adding argument eg. --minage {age}"})        
+            tmpd={'version':version, 'age_days':age  }
+            if _warning:
+                tmpd['warning']=_warning
+            _xx.append(tmpd)
+            
+            if accept_target_version :    
+                break 
+            
+        else: 
+            rejected.append({version:f"rejected {target_name}, reason - age days {age} not matching age >= {days_old} , you may adjust age by adding argument eg. --minage {age}"})      
              
     if verbose:     
         if rejected:
@@ -188,9 +259,11 @@ def list_ava_versions(target_name, required_versions=None, _config=None,  main_p
                 _betw= len(rejected) - 2*(_limit//2)
                 rejected=rejected[:_limit//2] + [{'...':f" ... {_betw} versions between"}] +rejected[-(_limit//2):]
             oprint(rejected,f"\nRejected versions for [{target_name}] ") 
-        oprint(_xx,f"\nVersions for [{target_name}] matching conditions")  
+        oprint(_xx,f"\nVersions for [{target_name}] matching conditions {_conditions} ")  
     
     return _return(result=selected_versions )
+
+
 
 
 
@@ -203,9 +276,13 @@ def pypi_filter_versions_age(target_name, main_package=False, required_versions=
     version_timeline = []
     rejected=[] 
     
-    ddav=list_ava_versions(target_name, required_versions , _config, main_package   )
+    ddav=list_ava_versions(target_name, required_versions , _config, main_package   ) #selected_versions[ {}['accepted_warning'] ]
     if 'err' in ddav:
-        return version_timeline, [ddav['err']], score_dd
+        return version_timeline, [ddav ], score_dd # 2026 06 15 
+        # return version_timeline, [ddav['err']], score_dd
+    elif not ddav['result']:
+        return  [ ], ddav['rejected'] , score_dd # 2026 06 15 
+        
     selected_versions=ddav['result']
     rejected=ddav['rejected'] 
     
@@ -241,27 +318,31 @@ def pypi_filter_versions_age(target_name, main_package=False, required_versions=
     google_data = api_deps_dev_get_deps_dev_versions(target_name) 
     if 'err' in google_data:  
         _warnings.append(f"Failed to get additional deps.dev info for package {target_name}, {google_data['err']}"  )        
-        google_data = None 
-        
-    if len(selected_versions)==0:  
-        return  [ ], rejected, score_dd 
+        google_data = None  
         
     _notes=[]
      
     _attempts=0 
     for ddv in selected_versions:     
         version=ddv['version']
-        files=ddv['release'] #releases[version ] 
+        files=ddv['release']  
         version_wheels=ddv['version_wheels']
         upload_time_str=ddv['upload_time_str']
         upload_date=ddv['upload_date'] 
         
         age=ddv['age_days']
+        
         tmpdd={    "name":target_name, "version": version, "score":score_dd, 'NOTE':_notes, 'status':devstat}
         tmpdd["age_days"]={'PYPI':ddv['age_days']} 
         tmpdd["upload_date"]=upload_time_str
-        tmpdd['wheels']=version_wheels # fi['filename'] = {'url': , 'size': , 'sha256':  }
+        tmpdd['wheels']=version_wheels  
         tmpdd['WARNINGS']=[]
+        
+        if 'warning' in ddv:  
+            tmpdd['WARNINGS'].append(ddv['warning'])
+        else:
+            tmpdd['NOTE'].append(ddv['VULNERABILITIES'])
+        
         tmpdd['local_file_paths']=[] 
         if ddv.get('accept_target_version') : #'accept_target_version' in ddv and 
             tmpdd['accept_target_version']=True  
@@ -280,57 +361,54 @@ def pypi_filter_versions_age(target_name, main_package=False, required_versions=
                     _tmp=f"dt = {round(_dt/86400,3)} days, same day? {_dt<12*3600}, google date {google_data[google_version]['publishedAt']} vs pypi {upload_time_str} " 
                  
                     tmpdd["age_days"]['DEPS.DEV']= _tmp 
-                 
+                    
+                    if abs( google_data[google_version]['age_days']-age )>1 :
+                        tmpdd['WARNINGS'].append(f"AGE MISMATCH {target_name} version {version}, PYPI age {age}, {upload_time_str}  vs Google {google_data[google_version]['age_days']}, {google_data[google_version]['publishedAt']}" )
+        
         else:
             tmpdd['WARNINGS'].append( f"Failed to get deps.dev info for {target_name} (used to confirm age and check if depracated "  ) 
             tmpdd["age_days"]['DEPS.DEV']= f"Failed to get deps.dev info for {target_name} (used to confirm age and check if depracated " 
             
-                
-        if True:
-            if google_data is not None and abs( google_data[google_version]['age_days']-age )>1 :
-                tmpdd['WARNINGS'].append(f"AGE MISMATCH {target_name} version {version}, PYPI age {age}, {upload_time_str}  vs Google {google_data[google_version]['age_days']}, {google_data[google_version]['publishedAt']}" )
-        
-            if _attempts>=max_att: 
-                rejected.append({version:f"MAX_ATTEMPTS reached: {max_att} for {target_name} - try increasing the config param 'MAX_ATTEMPTS' or update --minage "}) 
-                break 
-                
-            _attempts+=1   
-            _tmpstr=f"======= Veryfing package {target_name} version {version} attempt {_attempts} ======="
-            rprint(f"\n\n[green] {_tmpstr.upper()} [/]" )
+        if _attempts>=max_att: 
+            rejected.append({version:f"MAX_ATTEMPTS reached: {max_att} for {target_name} - try increasing the config param 'MAX_ATTEMPTS' or update --minage "}) 
+            break 
+            
+        _attempts+=1   
+        _tmpstr=f"======= Veryfing package {target_name} version {version} attempt {_attempts} ======="
+        rprint(f"\n\n[green] {_tmpstr.upper()} [/]" )
 
-                
-            tf, xx=verify_package_version(target_name, version,  tmpdd , main_package , _config) # tmpdd['accept_target_version']=True
             
-            if 'dependency_rejected' in xx:
-                rejected.append({'dependency_rejected':    xx['dependency_rejected']}) 
-            
-            
-            if 'accept_target_version' in tmpdd and tmpdd['accept_target_version']: #tmpdd['accept_target_version']=
-                if tf: 
-                    tmpdd=xx 
-                    tmpdd['WARNINGS']+= _warnings 
-                    tmpdd['WARNINGS'].append(f"EXCEPTION ACCEPTED based on user input or argument rules {_config['ACCEPT_EXCEPTIONS']} = ONLY REJECTING ON HASH MISMATCH!") 
-                    if _attempts>1:
-                        tmpdd['NOTE'].append( f"Package {target_name} version {version} selected in {_attempts} attempt"  )
-                    return [tmpdd], rejected, score_dd 
-                    
-                rejected.append( { version: xx  } )      
-                return [ ], rejected, score_dd # no other version take - return if error 
-                
-            if tf:  
-                xx['WARNINGS']+= _warnings 
-                    
+        tf, xx=verify_package_version(target_name, version,  tmpdd , main_package , _config) # tmpdd['accept_target_version']=True
+        
+        if 'dependency_rejected' in xx and xx['dependency_rejected']:
+            rejected.append({'dependency_rejected':    xx['dependency_rejected']}) 
+        
+        
+        if 'accept_target_version' in tmpdd and tmpdd['accept_target_version']: #tmpdd['accept_target_version']=
+            if tf: 
+                tmpdd=xx 
+                tmpdd['WARNINGS']+= _warnings 
+                tmpdd['WARNINGS'].append(f"EXCEPTION ACCEPTED based on user input or argument rules {_config['ACCEPT_EXCEPTIONS']} = ONLY REJECTING ON HASH MISMATCH!") 
                 if _attempts>1:
-                    xx['NOTE'].append( f"Package {target_name} version {version} selected in {_attempts} attempt"  ) 
-                version_timeline=[xx]  
-                return version_timeline, rejected, score_dd 
-            else: 
-                rejected.append({ version: xx  }) 
+                    tmpdd['NOTE'].append( f"Package {target_name} version {version} selected in {_attempts} attempt"  )
+                return [tmpdd], rejected, score_dd 
                 
-            if  main_package : # only break on main for 1st attempt if no dependencies, continue ATTEMPTS on dependency 
-                # if 'dependency_summary' in xx and len(xx['dependency_summary']) :
-                if 'exit on dependency' in xx:
-                    break 
+            rejected.append( { version: xx  } )      
+            return [ ], rejected, score_dd # no other version take - return if error 
+            
+        if tf:  
+            xx['WARNINGS']+= _warnings 
+                
+            if _attempts>1:
+                xx['NOTE'].append( f"Package {target_name} version {version} selected in {_attempts} attempt"  ) 
+            version_timeline=[xx]  
+            return version_timeline, rejected, score_dd 
+        else: 
+            rejected.append({ version: xx  }) 
+            
+        if  main_package : # only break on main for 1st attempt if no dependencies, continue ATTEMPTS on dependency  
+            if 'exit on dependency' in xx:
+                break 
         
     return version_timeline, rejected, score_dd
  
@@ -433,7 +511,7 @@ def _virus_total_summary(target_name, version, test_sha256 , tmpdd,  _config):
         elif r['first_submission_days_ago']+1 <tmpdd['age_days']['PYPI']*0.99:
             tmpdd['WARNINGS'].append(f"Virust Total {_file} first submitted later then package published, package age {tmpdd['age_days']['PYPI']} but Virust Total first submitted {r['first_submission_days_ago']} days ago"  )
                         
-        tmpdd['sha256_confirmed1']=f"Virus Total recognized sha256 for this file first submitted {r['first_submission_days_ago']} days ago "     
+        tmpdd['sha256_confirmed1']=f"[green]Virus Total recognized sha256 for this file first submitted {r['first_submission_days_ago']} days ago[/]"     
         
         if not _is_exception  and tmpdd['WARNINGS'] and tmpdd['WARNINGS'][-1].startswith('[!!] V'):  
             return False,  tmpdd['WARNINGS'][-1] 
@@ -453,32 +531,6 @@ def _virus_total_summary(target_name, version, test_sha256 , tmpdd,  _config):
 
 def verify_package_version(target_name, version,  tmpdd, is_main_pakage, _config): 
 
-    # 
-    # vulnerabilities DATA GOOGLE OSV DEV
-    #
-    vuln_counter,  bad_list ,  unknown_list  = osv_dev_api_get_vulnerabilities(target_name, version, timeout=30)
-    
-    _is_exception='accept_target_version' in tmpdd and tmpdd['accept_target_version']
-    if ( len(bad_list)+len(unknown_list)>0 ):  # this for main package only 
-        _tmp="SIGNIFICANT Vulnerabilities\n"
-        if bad_list: 
-            _tmp+=f"/BAD SCORE/: {bad_list}\n"
-            oprint(bad_list, f"Warning Bad vulnerabilities for {target_name} {version}")
-        if unknown_list: 
-            _tmp+=f"/UNKNOWN SCORE/: {unknown_list}\n"
-            oprint(unknown_list, f"Warning Unknown vulnerabilities for {target_name} {version}")
-        
-        if not _is_exception :    
-            return False,   _tmp
-        # add special warning :
-        tmpdd['WARNINGS'].append( f"ACCEPTED {_tmp}"  )
-    
-    if vuln_counter[version] :
-        tmpdd['WARNINGS'].append( f"Vulnerabilities ({len(vuln_counter[version])}) for {target_name} {version} : {vuln_counter[version]}" )
-    else:
-        tmpdd['NOTE'].append( f"Good - Google api.osv.dev returned zero vulnerabilities for {target_name}=={version} " )    
-
-        
     #
     # PIP DRY RUN  - resolve dependencies 
     #
@@ -519,11 +571,11 @@ def verify_package_version(target_name, version,  tmpdd, is_main_pakage, _config
     res, msg, _hash=download_wheel_verify_hash(target_name, version, test_sha256, _config)
         
     if not res: 
-        return False, f"DECLARED FILE HASH NOT MATCHING DOWNLOADED {target_name} version {version} rejected - wheel hash mismatch: {msg}\nexpected {test_sha256}\nreceived {_hash}  "  
+        return False, f"[red]DECLARED FILE HASH NOT MATCHING DOWNLOADED {target_name} version {version} rejected - wheel hash mismatch: {msg}\nexpected {test_sha256}\nreceived {_hash} [/]"  
     else: 
         # update version with res['version'] from pip eg 25.0.0 to 25.0 ...
         tmpdd['version']=res['version']
-        tmpdd['sha256_confirmed2']=f"Checked downloaded file {msg} SHA256 {_hash} MATCHING DECLARED ONE {test_sha256}" 
+        tmpdd['sha256_confirmed2']=f"[green]Checked downloaded file {msg} SHA256 {_hash} MATCHING DECLARED ONE[/]" #{test_sha256}
     
     tmpdd['local_file_paths'].append(msg)  
     
@@ -550,10 +602,10 @@ def verify_package_version(target_name, version,  tmpdd, is_main_pakage, _config
             dependency_summary, install_replace, rejected = analyze_dependency(will_download, collecting_versions, _local_config)
             
             for sp in dependency_summary: 
-                if 'WARNINGS' in sp: # tmpdd['WARNINGS'].extend(sp['WARNINGS'])
+                if 'WARNINGS' in sp:  
                     for spi in sp['WARNINGS']:
                         tmpdd['WARNINGS'].append(f"[DEPENDENCEY] {spi}")
-                if 'NOTE' in sp: # tmpdd['NOTE'].extend(sp['NOTE'])
+                if 'NOTE' in sp:  
                     for spi in sp['NOTE']:
                         tmpdd['NOTE'].append(f"[DEPENDENCEY] {spi}")
                 if 'local_file_paths' in sp:

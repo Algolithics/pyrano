@@ -1,8 +1,7 @@
 # env related 
 
 
-from .io_supl import *
-# from .pupi_api import *
+from .io_supl import * 
 
 import importlib.metadata
 from importlib.metadata import version as import_version, PackageNotFoundError
@@ -18,8 +17,7 @@ def is_venv():
 def installed_packages():
     distributions = importlib.metadata.distributions()
     dd=[]
-    for dist in distributions: 
-        # print(dist)
+    for dist in distributions:  
         dd.append( {'name':dist.metadata['Name'], 'version':dist.version} )
     return sorted(dd,key=lambda x:x['name'].lower() )
     
@@ -109,19 +107,24 @@ def search_pip(_cfg,    min_age=None, verify_fun=None, url='https://pypi.org/pyp
                 
                 
                 
-                vuln_counter,  bad_list ,  unknown_list  = vuln_verif_fun('pip', version, timeout=30)
-                if ( len(bad_list)+len(unknown_list)>0 ):    
+                vuln_counter,  bad_list ,  unknown_list  = vuln_verif_fun('pip', version, timeout=30) 
+                
+                if ( len(bad_list)+len(unknown_list)>0 ) or 'err' in vuln_counter:    
+                    _msg="These are significant vulnerabilities - do you accept them?"
                     if bad_list: 
                         oprint(bad_list, f"Warning Bad vulnerabilities for 'pip' {version}")
                     if unknown_list: 
                         oprint(unknown_list, f"Warning Unknown vulnerabilities for 'pip' {version}")
-                    confirm = input(f"These are significant vulnerabilities - do you accept them?: [y]es, [n]o - search next, [e]xit? [y/n/e] ") 
+                    if 'err' in vuln_counter:       
+                        _msg="Failed to get vulnerabilities - want to proceed without them?"
+                        
+                    confirm = input(f"{_msg}: [y]es, [n]o - search next, [e]xit? [y/n/e] ") 
                     if confirm  == 'e': 
                         return {'cancell':True}
                     elif confirm  == 'n': 
                         continue  
                         
-                    confirm = input(f"[Double check] These are significant vulnerabilities - do you accept them?: [y]es, [n]o - search next, [e]xit? [y/n/e] ") 
+                    confirm = input(f"[Double check] {_msg}: [y]es, [n]o - search next, [e]xit? [y/n/e] ") 
                     if confirm  == 'e': 
                         return {'cancell':True}
                     elif confirm  == 'n': 
@@ -200,7 +203,7 @@ def get_env_path():
 
 def has_pip(site_packages_path):   
     p=Path(site_packages_path )
-    ppip=list(p.glob('pip')) #+list(p.glob('pip-*dist-info'))  
+    ppip=list(p.glob('pip'))  
     return len(ppip)>0 
     
     
@@ -257,8 +260,7 @@ def install_pip(file_path, site_packages_path=None  ):
 def get_pip( cfg,min_age,verify_fun, vuln_verif_fun): 
         
     site_packages_path=cfg["site_packages_path"]  
-
-    # verify pip not installed 
+ 
     ddp=is_package_installed('pip' )
     
     if ddp['is_package_installed']: 

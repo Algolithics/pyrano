@@ -109,7 +109,8 @@ def pip_actual_install(code, update=False ):
                 update_audit_env()
             elif dd['update_after_install'].startswith('prepared-requirements-'):
                 update_parsed_req_file( dd['update_after_install'] ) 
-                
+    
+    
     return _ok
 
 
@@ -171,8 +172,7 @@ def pypi_api_get_package_data(package_name, version='any'):
         
     data= rdd['json'] 
     
-    if version!='any': 
-        # data['info']={ 'releases': {version:data['urls']} , "classifiers":  data["classifiers"], 'project_urls':data["project_urls"] }
+    if version!='any':  
         data['releases']={version:data['urls']} 
         
     return data 
@@ -325,12 +325,12 @@ def parse_dependency(dep_str ): # Example dep_string: "google-api-core[grpc]<3.0
         
         return { "name": canonicalize_name(req.name), # "extras": list(req.extras), 
                 "test_fun":lambda x: req.specifier.contains(x)  ,
-                "versions": _versions_req,   # str( r["versions"][0]['version'] )
+                "versions": _versions_req,    
                 "dep_str":dep_str,
                 "exact1": len(_versions_req)==1 and str(_versions_req[0]['operator']) == '=='
             }   
     except Exception:
-        return {'err': f"[parse_dependency2] bad requirement {dep_str} \n{format_exc()}" }
+        return {'err': f"[parse_dependency] bad requirement {dep_str} \n{format_exc()}" }
         
   
  

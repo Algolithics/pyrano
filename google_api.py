@@ -1,25 +1,37 @@
 # google apis 
 # 1. double check package info - separate source to pypi 
-# 2. vulnerabilities recognition 
+# 2. vulnerabilities recognition normalize_to_3_segments
 
 from .pypi_api import * 
 
 
 
 # versions are messy sotmiems just 5.0 but google api requires 5.0.0
-def normalize_to_3_segments(version_str):
+def normalize_to_3_segments(version_str): 
+
+    if is_packaging_missing:
+        segments = parse_version(version_str) #tuple (,,)
+        _tmp=version_str.split('.')
+        for ii, _t in enumerate(_tmp):
+            if _t!=str(segments[ii]): # error mismatch  
+                return 'error'
+        return ".".join(map(str, segments)) 
+        
     version_str=version_str.strip() 
     segments = version_str.split('.') #list(v.release)
     _ls=len(segments)
     if _ls>=3:
         return version_str
-        
-    match = re.match(r"^([0-9.]+)([a-zA-Z].*)", version_str) 
+       
     pre_release = ''
-    if match : 
-        v = parse_version(match.group(1)) 
-        segments = list(v.release)
-        pre_release = match.group(2) or '' 
+    try:
+        match = re.match(r"^([0-9.]+)([a-zA-Z].*)", version_str) 
+        if match : 
+            v = parse_version(match.group(1)) 
+            segments = list(v.release)
+            pre_release = match.group(2) or '' 
+    except Exception:
+        pass 
     
     for ii in range(3-_ls):
         segments.append(0)
@@ -36,8 +48,13 @@ def osv_dev_api_get_vulnerabilities(package_name, version , timeout=30):
     vuln_counter={version :[] } # changed from list to single str 
     bad_list=[]
     unknown_list=[] 
+    # return {'err':f'test'},  bad_list ,  unknown_list 
     
     ver=normalize_to_3_segments(version )
+    if ver=='error':
+        return {'err':f'Could not match google version for {version} -> {ver} at osv_dev_api_get_vulnerabilities'},  bad_list ,  unknown_list 
+    
+    
     """Query OSV.dev for vulnerabilities in a specific package version."""
     url = "https://api.osv.dev/v1/query"
     payload = {
@@ -78,7 +95,7 @@ def osv_dev_api_get_vulnerabilities(package_name, version , timeout=30):
 
 # this simplified for already installed packages - checking if any requires update to fix vulnerabilities
 def audit_env(selected=None): #  arg ([{name:, version},])
-    d=[] #selected or installed_packages() # [{name:, version},]
+    d=[]  
     if selected:
         sp=is_package_installed(selected ) #{'is_package_installed':True, 'is_version_installed':True, 'version_installed':x }
         if not sp['is_package_installed']:
@@ -135,16 +152,14 @@ def audit_env(selected=None): #  arg ([{name:, version},])
         pydd=pypi_api_get_package_data(name, vers) 
         suggested_update_to={} #[]  
         if "vulnerabilities" in pydd : 
-            for vi in pydd["vulnerabilities"]:
-                # suggested_update_to.extend(vi["fixed_in"])
+            for vi in pydd["vulnerabilities"]: 
                 for fix in vi["fixed_in"]:
                     if fix not in suggested_update_to:
                         pdv=pypi_api_get_package_data(name, fix) 
                         _, age = isoform_to_dt_age(now, pdv['releases'][fix][0]['upload_time_iso_8601'])
                         suggested_update_to[fix]={'age_days': age}
                     
-        return suggested_update_to #list(set(suggested_update_to))
-         
+        return suggested_update_to  
         
     print(f"\nAnalyzed {analyzed}, clean {zero_v}, bad {len(bad_v)}, moderate {len(moderate)}, unknown {len(unknown)}")
      
@@ -187,6 +202,9 @@ def api_deps_dev_get_deps_dev_versions(package_name, version=None):
     url = f"https://api.deps.dev/v3/systems/pypi/packages/{safe_url_args(package_name)}" 
     if version is not None:
         ver=normalize_to_3_segments(version)
+        if ver=='error':
+            return {'err':f'Could not match google version for {version} -> {ver} at api_deps_dev_get_deps_dev_versions'} 
+            
         url = f"https://api.deps.dev/v3/systems/pypi/packages/{safe_url_args(package_name)}/versions/{safe_url_args(ver)}"  
             
     rdd=req_http('GET', url, retry_times=1, retry_wait=0.5 )
@@ -207,10 +225,8 @@ def api_deps_dev_get_deps_dev_versions(package_name, version=None):
         pa=v.get('publishedAt')  # ISO format    
         if pa is None:
             continue
-        try:
-            # xd=datetime.fromisoformat(pa.replace('Z', '+00:00'))    
-            xd=datetime.fromisoformat(pa.replace('Z', '+00:00'))  
-            # age = (now - xd).days #
+        try: # xd=datetime.fromisoformat(pa.replace('Z', '+00:00'))    
+            xd=datetime.fromisoformat(pa.replace('Z', '+00:00'))    # age = (now - xd).days #
             age=int( round( (now - xd).total_seconds() / 86400 ,0) )
             versions[vv]= {  "published_at":     xd #.astimezone(timezone.utc)
                             , 'publishedAt': pa

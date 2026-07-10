@@ -104,13 +104,12 @@ def load_config():
     assert_dir_exist(main_dirs)  
     
     cfg={
-        'MIN_AGE_DAYS':181   
+        'MIN_AGE_DAYS':91   
         , 'MAX_ATTEMPTS': 8 # for dependencies, should be enough, in case many small updates increase
         , 'VIRUS_TOTAL_API_KEY_FILE':'./pyrano_cache/virustotal-api-key.txt'
         , 'VIRUS_TOTAL_LIMIT_PER_MINUTE':4  
         , 'VIRUS_TOTAL_CACHE_LIMIT_HOURS':4  # set 0 for no cache
-        , 'VIRUS_TOTAL_MAX_CHECKS_PER_RUN':32 # if 4 re/min gives max 8 min session, just to have a safe limit 
-        , 'CLEAR_FILES_ON_START':0 #    'rejected-*.txt', 'dependency_summary-*.txt', 'env-audit.json', 'install_summary-*.txt','virus_total_cache/*'
+        , 'VIRUS_TOTAL_MAX_CHECKS_PER_RUN':32 # if 4 re/min gives max 8 min session, just to have a safe limit  
         , 'MARK_SCORECARD_SCORE_BELOW':6   
         } 
         
@@ -118,7 +117,7 @@ def load_config():
     rf=read_file(_config_file, dtype='txt', encoding="utf-8")    
     if 'err' in rf: 
         wf=write_txt_file(_config_file, json.dumps(cfg, indent=2) ) 
-        oprint(wf,'\n[green]Created config file[/]') 
+        oprint(wf,'[green] Created config file[/]') 
     else:
         cfgtmp=json.loads(rf['txt']) 
         for k in cfg: # overwrite 
@@ -162,7 +161,7 @@ def safe_url_args(argstr):
 
 
 
-def _request(method, url, headers=None, params=None, data=None,  _json=None, body = None, timeout=5):
+def urllib_request(method, url, headers=None, params=None, data=None,  _json=None, body = None, timeout=5):
 
     if params:
         url = url + '?' + urllib.parse.urlencode(params)
@@ -218,7 +217,7 @@ def req_http(method, url, **kwargs):
         if 'json' in kwargs:
             kw2['_json']=kwargs['json'] # keep clean not overwrite json module 
         
-        x=_request( method, url, **kw2 )
+        x=urllib_request( method, url, **kw2 )
         
         if 'err' in x:
         
@@ -281,7 +280,7 @@ def key_extend_count(k,v):
 
 
 def _overwr(init_mark,val):
-    recognize_colors={ 'red':( False, None ,'BAD ', 'Failed','WARNING','No package','MUCH LATER','MALWARE MARKED','SUPPLY_CHAIN_PROBLEM'
+    recognize_colors={ 'red':( False, None ,'BAD ', 'Failed','WARNING','No package','MUCH LATER','MALWARE MARKED','SUPPLY_CHAIN_PROBLEM' 
                             ,'No Virus Total data','Bad or unknown vulnerabilities'  ,"HIGH VULNERABILITY","UNKNOWN LEVEL VULNERABILITY", 'rejected', 'ACCEPTED BAD/UNKNOWN', 'DANGER', '[!!] V')
                     , 'green':( True ,'confirmed','Check other versions for', 'already') 
                     # , 'bright_blue':['NOTE', 'total_size_mb', 'size_mb']
@@ -310,9 +309,7 @@ def dict_to_tree(data, tree):
         for key, value in data.items(): 
             key, _l=key_extend_count(key,value) 
             _mark = _overwr('cyan',key) if _l else 'cyan'
-            branch = tree.add(f"[{_mark}]{key}[/{_mark}]")
-            # if 'WARNING' in key and not value:
-                # value=f"[green]Zero warnings![/]"
+            branch = tree.add(f"[{_mark}]{key}[/{_mark}]") 
             
             dict_to_tree(value, branch)
     elif isinstance(data, list) or isinstance(data, tuple):
@@ -503,7 +500,7 @@ def load_install_code(_code):
 
 
 
-
+# virus_total_cache
 # clearing files:   'rejected-*.txt', 'dependency_summary-*.txt', 'env-audit.json', 'install_summary-*.txt','virus_total_cache/*'
 def clear_old_files(pattern=None, all_logs=False, days_old=6666): #'rejected-*.txt'
     del_cc=0
@@ -513,10 +510,14 @@ def clear_old_files(pattern=None, all_logs=False, days_old=6666): #'rejected-*.t
         nowtt = ttime()
         for file in path.glob(pattern):
             file_age_days = int ( (nowtt - file.stat().st_mtime) / 86400 )
-            if file_age_days <= days_old:
+            if days_old!=6666 and file_age_days <= days_old:
                 continue
             file.unlink()
-            print(f"\tdeleted {file} age days {file_age_days} > {days_old}  ")
+            if days_old!=6666:
+                print(f"\tdeleted {file} age days {file_age_days} > {days_old}  ")
+            else:
+                print(f"\tdeleted {file} ")
+                
             del_cc+=1
         return 
         

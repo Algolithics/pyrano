@@ -1,6 +1,4 @@
-
-
- 
+#  quotations for < <= etc ... python -m pyrano --l "requests<2.33.1"
 
 from .io_supl import *
 from .exam_package import * 
@@ -13,7 +11,7 @@ def init_package_exam(args_dd  ):
         
     if 'accept' in args_dd and len(args_dd['accept']['hashes']) + len(args_dd['accept']['versions'])>0:
         DEFAULT_CONFIG['ACCEPT_EXCEPTIONS']=args_dd['accept']
-        oprint(args_dd['accept'],'ADDED EXCEPTIONS !!!')
+        oprint(args_dd['accept'],'[red]ADDED REQUESTED EXCEPTIONS !!![/]')
     
     if 'VIRUS_TOTAL_API_KEY' in args_dd:
         DEFAULT_CONFIG['VIRUS_TOTAL_API_KEY']=args_dd['VIRUS_TOTAL_API_KEY'].strip()    
@@ -54,10 +52,7 @@ def init_package_exam(args_dd  ):
     #
     ana=recognition_and_typosquat(target_name)     
     oprint(ana,'Step recognition_and_typosquat')
-    target_name=ana['package_name_normalized']
-    
-    
-    
+    target_name=ana['package_name_normalized'] 
     
     
     ddii=is_package_installed(target_name) #
@@ -86,23 +81,19 @@ def init_package_exam(args_dd  ):
     version_timeline, rejected, score_dd  = pypi_filter_versions_age(target_name, True, required_versions=required_versions, _config=DEFAULT_CONFIG )
     
     
-    
-    
-    
-    
     #
     # SUMMARIES AND LOGS
     # 
     
     # oprint( args_dd)
+    _rejected_file_path=f"{DEFAULT_CONFIG['main_dir']}/rejected-{target_name}.txt"
     if rejected : # save rejected only if not --ai 
         tmp=oprint(rejected, title='Rejected',  verbose=False, _sort_keys=False) 
         if 'analyze+install' != args_dd['action']: 
-            dd_file_rej=write_txt_file(f"{DEFAULT_CONFIG['main_dir']}/rejected-{target_name}.txt",tmp,overwrite =True)
-            oprint( dd_file_rej, f'Rejected logs ({len(rejected)})' ) 
-        # if len(rejected)<3:
-    else:
-        print(f"\nZero rejected packages/versions") 
+            dd_file_rej=write_txt_file(_rejected_file_path,tmp,overwrite =True)
+            oprint( dd_file_rej, f'Rejected logs ({len(rejected)})' )  
+    else: 
+        print(f"\n Zero rejected packages/versions") 
     
     
     # rewrite warnings 
@@ -123,14 +114,14 @@ def init_package_exam(args_dd  ):
     
     dependency_summary=version_timeline[0]['dependency_summary']
     
-    
+    _dependency_file_path=f"{DEFAULT_CONFIG['main_dir']}/dependency_summary-{target_name}.txt"
     if len(dependency_summary):
         tmp=oprint(dependency_summary , title='dependency_summary',  verbose=False, _sort_keys=False)
         if 'analyze+install'!=args_dd['action']: 
-            dd_file_sub_sum=write_txt_file(f"{DEFAULT_CONFIG['main_dir']}/dependency_summary-{target_name}.txt",tmp,overwrite =True)
+            dd_file_sub_sum=write_txt_file(_dependency_file_path,tmp,overwrite =True)
             oprint(dd_file_sub_sum , f'Dependency summary logs ({len(dependency_summary )})' )
-    else:
-        print(f"\nZero dependencies installation needed")
+    else: 
+        print(f"\n Zero dependencies installation needed")
     
     install_summary={'main_package':{  
                                     'name':'','version':'','status':'','age_days':'','upload_date':'','score':'', 'sha256_confirmed1':'','sha256_confirmed2':'' 
@@ -215,9 +206,14 @@ def init_package_exam(args_dd  ):
         
     tmp=json.dumps(install_summary, indent=2) 
     _code=hash_str(install_summary['valid_till']) 
-    oprint( write_txt_file(f"{DEFAULT_CONFIG['main_dir']}/install_summary-{target_name}=={version_timeline[0]['version'].replace('.','_')}-{_code[:6]}.txt",tmp,overwrite =True), 'Install summary ready' ) 
+    _inst_fname=f"{DEFAULT_CONFIG['main_dir']}/install_summary-{target_name}=={version_timeline[0]['version'].replace('.','_')}-{_code[:6]}.txt"
+    clear_old_files(pattern=f"install_summary-{target_name}*.txt" )
+    oprint( write_txt_file(_inst_fname,tmp,overwrite =True), 'Install summary ready' ) 
+    
+    _sys_exec_name=Path(sys.executable).stem+' '
 
-    rprint(f"\n[cyan] USE CODE {_code[:6]} TO INSTALL: pyrano --i {_code[:6]}[/]\n")
+    rprint(f"\n[cyan] USE CODE {_code[:6]} TO INSTALL: python -m pyrano --i {_code[:6]}[/]\n".replace('python ', _sys_exec_name) )
+    print(f" USE CMD TO REVIEW the INSTALL file: python -m pyrano --show {_inst_fname} \n".replace('python ', _sys_exec_name) )
 
 
  
@@ -241,21 +237,37 @@ def _print_recog_rej(rejected):
         oprint(dd,f"\n RECOGNIZED REJECTION REASONS ")
 
 
+def _create_examples():
+
+    try: 
+        _example_lines=['# example requirements','numpy==2.2.0','requests>=2.34.0 ']
+        oprint( write_txt_file("example-requirements.txt", '\n'.join(_example_lines),overwrite=True ), f"Example 1 file for txt requirements processing demonstration") 
+        _example_lines=['[project] ','dependencies = [','"requests >= 2.34.0", ', '"pandas", '   ,  '"rich",  '  , '"numpy!=2.3.5", ]'  ]
+        oprint( write_txt_file("example-requirements2.toml", '\n'.join(_example_lines) ,overwrite=True), f"Example 2 file for toml requirements processing demonstration")  
+        return True 
+    except Exception:
+        print(format_exc()) 
+        return False 
+
+
 
 def args_proc(): 
     
     _env=get_env_path() 
     if 'err' in _env:
         return _env  
+    
+    args_dd={}
+    def _set_defaults():
+        args_dd['DEFAULT_CONFIG']=load_config()
+        args_dd['DEFAULT_CONFIG']['site_packages_path']    =_env['site_packages_path']  
+    
+    _set_defaults()    
 
-    args_dd={'DEFAULT_CONFIG':load_config()}
     if 'err' in args_dd['DEFAULT_CONFIG']:
         return {'err':args_dd['DEFAULT_CONFIG']['err'] }
     
-    args_dd['DEFAULT_CONFIG']['site_packages_path']    =_env['site_packages_path']   
-    
-    if args_dd['DEFAULT_CONFIG']['CLEAR_FILES_ON_START']:
-        clear_old_files() 
+    clear_old_files() 
             
     parser = argparse.ArgumentParser() 
     
@@ -276,12 +288,13 @@ def args_proc():
     parser.add_argument("--i", type=str, help=" --i code eg. 'ffasdf': install summary file with code name last 6 chars ")
     parser.add_argument("--update", action="store_true", help=" force update even if any package version is installed ")
     
-    parser.add_argument("--h", type=str, help=" '--h file-path': calcualte file hash ")
+    parser.add_argument("--h", type=str, help=" '--h file-path': calculate file hash ")
     
     parser.add_argument("--clearlogs", action="store_true", help="delete txt and json result files")
     parser.add_argument("--clearcache", type=str, help="delete cache files older then N days: --clearcache")
     
     parser.add_argument("--createexample", action="store_true", help="example requirements for demo")
+    parser.add_argument("--test", nargs='?', type=str, const=True,  default=None, help=" --test opt ")
     # parser.add_argument("--vtapikey", type=str , help="api key string")
     # parser.add_argument("--vtapikeyfile", type=str , help="api key file path containing key string")
     
@@ -290,10 +303,6 @@ def args_proc():
     except Exception as e: 
         return {'err':str(e) }
     
-    # if args.vtapikey :
-        # args_dd['VIRUS_TOTAL_API_KEY']=args.vtapikey
-    # elif args.vtapikeyfile :
-        # args_dd['VIRUS_TOTAL_API_KEY_FILE']=args.vtapikeyfile 
     
     def _if_update_age_range(): # minage or attempts param overwrite 
         if args.minage:
@@ -327,13 +336,7 @@ def args_proc():
         
     if args.createexample: 
         args_dd['action']='createexample'
-        try:
-            _example_lines=['# example requirements','numpy==2.2.0','requests>=2.34.0 ']
-            oprint( write_txt_file("example-requirements.txt", '\n'.join(_example_lines) ), f"Example 1 file for txt requirements processing demonstration") 
-            _example_lines=['[project] ','dependencies = [','"requests >= 2.34.0", ', '"pandas", '   ,  '"rich",  '  , '"numpy!=2.3.5", ]'  ]
-            oprint( write_txt_file("example-requirements.toml", '\n'.join(_example_lines) ), f"Example 2 file for toml requirements processing demonstration")  
-        except Exception:
-            print(format_exc()) 
+        _create_examples()
     
     elif args.a or args.ai: # analize requirement or processed requirement file 
                 
@@ -372,6 +375,8 @@ def args_proc():
                     return {'err':cfdd['content'] }
                     
                 for ii, li in enumerate(cfdd['content']): 
+                    oprint(li,f"\n Analyzing env-audit.json requirement ")
+                
                     _opt_to_match.append(li['name'])
                     if _take==0 or li['name'].lower()==_take:
                         if not li['fixed_in']:
@@ -382,7 +387,6 @@ def args_proc():
                             
                         args_dd['name']=li['name'] 
                         
-                        # if version arg passed eg --a env-audit.json:pip==26.0
                         if _version :
                             if _version in li['fixed_in']: 
                                 args_dd['version']=parse_dependency(f"{li['name']}=={_version}" ) 
@@ -439,7 +443,7 @@ def args_proc():
         
             # simplification for packaging init:
             _simple=True
-            for t in ('<','>','!=',','):
+            for t in ('<', '>', '!=', ','):
                 if t in args.a:
                     _simple=False 
                     break 
@@ -482,8 +486,12 @@ def args_proc():
             if args_dd['name']=='pip': 
                 args_dd['DEFAULT_CONFIG']['pipversion']= args_dd['accept']['versions'][args_dd['name']]
         
+        # oprint(args_dd,'args_dd')
         if args_dd['name']=='pip':
             args_dd['action']='getpip'    
+            if not args_dd['DEFAULT_CONFIG'].get('pipversion'):
+                args_dd['DEFAULT_CONFIG']['pipversion'] = str( args_dd['version']["versions"][0]['version'] )
+             
             
     elif args.getpip: 
         _if=_if_update_age_range()
@@ -508,12 +516,13 @@ def args_proc():
         
         if dda['versions']:  
             args_dd['version']=dda #
-            if len(dda['versions'])==1 and str(dda['versions'][0]['operator']) == '==':
-                args_dd['accept']={'hashes':[], 'versions':{dda['name']: str(dda['versions'][0]['version']) }}
-            
-        _if=_if_update_age_range()
-        if 'err' in _if:
-            return _if  
+            if dda['exact1']:  
+                args_dd['accept']={'hashes':[], 'versions':{dda['name']: str(dda['versions'][0]['version']) }} 
+        
+        for opt_args_fun in (_if_exceptions, _if_update_age_range): 
+            _if=opt_args_fun()
+            if 'err' in _if:
+                return _if 
             
     elif args.p: # process env or requirement file  
         
@@ -524,14 +533,17 @@ def args_proc():
         if _aa=='env': # special case env audit   
             args_dd = audit_env( ) 
             args_dd['action']=f" Analyzed current environment " 
+            _set_defaults()
             return args_dd
         elif not _aa.endswith('.toml') : # .txt or .in
             args_dd = analyze_requirements_file(args.p, _recur=False )
             args_dd['action']=f" Prepared requirement file {args.p} " 
+            _set_defaults()
             return args_dd
         elif _aa.endswith('.toml') : 
             args_dd = extract_toml_dependencies(args.p) 
             args_dd['action']=f" Prepared requirement file {args.p} "
+            _set_defaults()
             return args_dd     
                 
     elif args.i:     
@@ -554,44 +566,35 @@ def args_proc():
     elif args.show: 
         args_dd = read_json_file( args.show )
         args_dd['action']=f'File { args.show} content' 
-    else:     
-        examples={'a) Simple use case - analyze package name':'pyrano --a requests',
-                    'b) Select specific version':'pyrano --a boto3==1.42.4',
-                    'c) Overwrite default config age':'pyrano --a requests --minage 30 ',
-                    'd) Install file with code':'pyrano --i install-code',
-                    'e) Audit env':'pyrano --p env',
-                    'f) Analyze next package from audit-env.json':'pyrano --a env-audit.json',
-                    'g) Analyze selected package for env-audit.json (eg. pip) from audit-env.json':'pyrano --a env-audit.json:pip',
-                    'h) Process requirements.txt to prepare for analyzis (result prepared-requirements-*.json)':'pyrano --p requirements.txt',
-                    'i) Process requirements.toml to prepare for analyzis (result prepared-requirements-*.json)':'pyrano --p requirements.toml',
-                    'j) Analyze next package from prepared-requirements-*.json':'pyrano --a prepared-requirements-*.json',
-                    'k) Allow exceptions --accept (will not reject on malware or vulnerability - user decides on false positive) - useful after initial analyzis':'pyrano --a pip-audit --accept pip-audit==2.10.0,pip-audit==2.11.0,16e02093872fac97580303f0848fa3ad64f7ecf600736ea7835a2b24de49613f',
-                     
-        }  
-        args_dd['examples']=examples    
+    elif args.test:  
+        args_dd['action']='test'
+        args_dd['opt']='' if args.test==True else args.test 
     
     return args_dd   
     
 
-    
+
 def check_basics(ap):
-    if 'DEFAULT_CONFIG' not in ap: # exception for --p opt 
-        return True 
+
+    _sys_exec_name=Path(sys.executable).stem+' '
     if ap['action'] == 'getpip' :      
         get_pip( ap['DEFAULT_CONFIG'], min_age=ap['DEFAULT_CONFIG']['MIN_AGE_DAYS'], verify_fun= get_vt_report, vuln_verif_fun=osv_dev_api_get_vulnerabilities)  
         if ap.get('update_after_install')=='env-audit.json':
-            update_audit_env()
-            # update_parsed_req_file( ap['update_after_install'] )
+            update_audit_env() 
         
         return False 
-    elif not has_pip(ap['DEFAULT_CONFIG']["site_packages_path"]) :
-        # if ap['action'] !=  'getpip' :
-        print(f"\n ======= MUST INSTALL PIP FIRST, RUN 'python3 -m pyrano --getpip' or 'python -m pyrano --getpip' ")    
-        return False 
-        # return True 
+    elif not has_pip(ap['DEFAULT_CONFIG']["site_packages_path"]) : 
+        tmps='python -m pyrano --getpip --minage 30'.replace('python ',_sys_exec_name)
+        print(f"\n ======= MUST INSTALL PIP FIRST, RUN '{tmps}' ")    
+        return False  
     elif is_packaging_missing and ap.get('name') !=  'packaging':
-        print(f"\n ======= MUST GET VERIFY AND INSTALL packaging module FIRST, RUN 'python3 -m pyrano --ai packaging' or 'python -m pyrano --ai packaging' ")    
-        print(f" ======= to alter version age use --minage N, eg.: 'python3 -m pyrano --ai packaging --minage 30' or 'python -m pyrano --ai packaging  --minage 30' ")    
+        if ap.get('action')=='install':
+            dd=load_install_code( ap.get('code') )
+            if 'install_summary-packaging' in dd.get('install_file',''): 
+                return True   
+            
+        tmps='python -m pyrano --ai packaging --minage 30'.replace('python ',_sys_exec_name)
+        print(f"\n ======= MUST GET VERIFY AND INSTALL packaging module FIRST, RUN '{tmps}' ")     
         return False 
         
     return True  
@@ -599,22 +602,95 @@ def check_basics(ap):
     
 
 
+def testing(opt=''):
+    if not is_venv():
+        print(f"Environment not active - first create/activate env!")
+        return 
+
+    tt={ 
+        
+        "l0":{'cmd':'python -m pyrano --l numpy ', 'description':'List numpy versions - run before pip or packaging installed to get warning.' } ,  
+    
+        "l1":{'cmd':'python -m pyrano --l numpy --minage 60 --attempts 4', 'description':'List 4 numpy versions of min 60 days age' } , 
+        "l2":{'cmd':'python -m pyrano --l "numpy<2.4.0"', 'description':'List numpy versions older then 2.4.0 + including other default conditions from pyrano_cache/config.json' } , 
+        "l3":{'cmd':'python -m pyrano --l "numpy>=2.3.5"', 'description':'List numpy versions >=2.3.5 + including other default conditions from pyrano_cache/config.json' } , 
+        "l4":{'cmd':'python -m pyrano --l requests==2.32.3', 'description':'List requests==2.32.3 - will actually do initial analyzis for vulnerabilities' } , 
+        
+        "a1":{'cmd':'python -m pyrano --a numpy --minage 60 --attempts 4', 'description':'Analyze and if find good version create install file' } , 
+        "a2":{'cmd':'python -m pyrano --a numpy==2.3.5', 'description':'Analyze and if find good version create install file' } , 
+        "a3":{'cmd':'python -m pyrano --a "numpy>=2.3.5"', 'description':'Analyze and if find good version create install file' } , 
+        "a4":{'cmd':'python -m pyrano --a boto3==1.42.4', 'description':'Analyze and if find good version create install file. If == is used will accept this version as exception even when vulnerabilities found.' } , 
+        "a5":{'cmd':'python -m pyrano --a boto3==1.42.4  --accept urllib3==2.6.0', 'description':'Force accept exact version for boto3 and for urllib3 even if vulnerabilities found.' } , 
+        
+        "e1":{'cmd':'python -m pyrano --p env', 'description':'Audit current environment for packaged with vulnerabilities and fix versions. Will create a file to update 1 by 1.' } , 
+        "s1":{'cmd':'python -m pyrano --show env-audit.json', 'description':'Nice display of json file.' } ,  
+        "h1":{'cmd':'python -m pyrano --h env-audit.json', 'description':'Sha256 of file.' } , 
+        "e2":{'cmd':'python -m pyrano --a env-audit.json', 'description':'Processing next/first package from env audit.' } , # condition e1 done 
+        
+        "r1":{'cmd':'python -m pyrano --p example-requirements.txt' , 'description':'Analyze requirements file. Result is json file to process. Note: test file if first created.' }, # condition: firs run python -m pyrano --createexample
+        "r2":{'cmd':'python -m pyrano --a prepared-requirements-example-requirements.json' , 'description':'Analyze next requirement from json file from step r1' } 
+        # "r3":'python -m pyrano --p example-requirements2.toml' , # condition: firs run python -m pyrano --createexample
+        # "r4":'python -m pyrano --a prepared-requirements-example-requirements2.json'   
+        
+        } 
+        
+    _sys_exec_name=Path(sys.executable).stem+' '
+        
+    if opt and opt not in tt:
+        print(f"\n No such option '{opt}' available")
+        opt=''
+        
+    if not opt :
+        print("\n Available test options (run 'pythom -m pyrano --test opt'):\n".replace('python ',_sys_exec_name))
+        for k,v in tt.items():
+            tmp_cmd=v['cmd'].replace('python ',_sys_exec_name)
+            print(f" opt='{k}' will run cmd='{tmp_cmd}', description='{v['description']}'")
+            
+    else: # ELSE RUN EXAMPLE 
+    
+        if opt=='r1':
+            if not _create_examples():
+                return  # error creating example faild ... 
+        elif opt=='e2': # ensure env audit exist    
+            _p=Path('env-audit.json') 
+            if not _p.exists() or not _p.is_file(): 
+                print(f"\n\n no env-audit.json file ! - first run option e1: python -m pyrano --test e1".replace('python ',_sys_exec_name))
+                return 
+        elif opt=='r2': # ensure env audit exist    
+            _p=Path('prepared-requirements-example-requirements.json') 
+            if not _p.exists() or not _p.is_file(): 
+                print(f"\n\n no {str(_p)} file ! - first run option r1: python -m pyrano --test r1".replace('python ',_sys_exec_name))
+                return  
+    
+        _line='-'.join(['-' for _ in range(48)])
+        print(f"\n\n {_line}")
+        print(f"\n\tRUNNING TEST opt='{opt}', cmd='{tt[opt]['cmd']}'")
+        print(f"\n\tDescription: {tt[opt].get('description')}")
+        print(f"\n {_line}\n") 
+        
+        cmd=tt[opt]['cmd'].split()
+        cmd[0]=sys.executable
+        
+        subprocess.run(cmd) 
+            
+            
+
+
     
 def main(): 
-    
-    ap=args_proc() 
 
+    ap=args_proc()  
     
     if 'err' in ap: 
         oprint(ap['err'],'Error in argument parsing')     
     elif check_basics(ap):
-        # if 'err' in ap: 
-            # oprint(ap['err'],'Error in argument parsing')       
-        # el
+    
         if 'quit' in ap:
             print('Action cancelled')    
-        elif 'examples' in ap:  
-            oprint(ap['examples'],'Usage examples:' )
+        
+        elif ap['action']=='test':    
+            testing(ap['opt']) 
+            
         elif ap['action']=='clear_logs':     
             clear_old_files(all_logs=True)          
         elif ap['action']=='clear_cache':      
@@ -631,13 +707,21 @@ def main():
         
         elif ap and ap['action'] not in (  'createexample' , ):
             title=ap['action']
-            del ap['action']
+            del ap['action'], ap['DEFAULT_CONFIG']
             oprint(ap ,f"\n[green]{title.upper()}[/]" )
 
     # optional but better:
-    if is_rich_missing and ap.get('name') !=  'rich' and ap.get('action')!='install':
-        print(f"\n ======= STRONGLY SUGGESTED TO GET VERIFY AND INSTALL rich module , RUN 'python3 -m pyrano --ai rich' or 'python -m pyrano --ai rich' ")    
-        print(f" ======= to alter version age use --minage N, eg.: 'python3 -m pyrano --ai rich --minage 30' or 'python -m pyrano --ai rich  --minage 30' ")   
+    _sys_exec_name=Path(sys.executable).stem+' '
+    if is_packaging_missing:
+        if ap.get('name') !=  'packaging' and ap.get('action')!='install':
+            tmps='python -m pyrano --ai packaging --minage 30'.replace('python ',_sys_exec_name)
+            print(f"\n ======= NEXT INSTALL packaging module - RUN '{tmps}' \n")    
+    
+    elif is_rich_missing and ap.get('name') !=  'rich' and ap.get('action')!='install':
+        tmps='python -m pyrano --ai rich'.replace('python ',_sys_exec_name)
+        print(f"\n ======= STRONGLY SUGGESTED TO GET VERIFY AND INSTALL rich module , RUN '{tmps}' ")    
+        tmps='python -m pyrano --ai rich --minage 30'.replace('python ',_sys_exec_name)
+        print(f" ======= to alter version age use --minage N, eg.: '{tmps}' ")   
  
  
 
